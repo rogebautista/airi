@@ -159,6 +159,24 @@ describe('tools mcp schema', () => {
     )
   })
 
+  it('tells the model the name format and the routed servers when a proxy call names no routed server', async () => {
+    // ROOT CAUSE:
+    // Models wrote `server:tool` with one colon and stopped after a bare rejection.
+    // The rejection must give the format and the server names so the model can retry.
+    const runtime = createRuntime()
+    const tools = await createMcpTools(runtime, { proxy: 'active', proxyServers: ['filesystem', 'notes'] })
+    const call = tools.find(tool => tool.function.name === MCP_CALL_TOOL_NAME)!
+
+    const result = await call.execute({ name: 'filesystem:search', arguments: '{}' }, { messages: [], toolCallId: 'single-colon' })
+
+    expect(result).toMatchObject({ isError: true, dispatchOutcome: 'failed_before_dispatch' })
+    const text = (result as { content: { text: string }[] }).content[0].text
+    expect(text).toContain('"<serverName>::<toolName>"')
+    expect(text).toContain('filesystem, notes')
+    expect(text).toContain(MCP_LIST_TOOL_NAME)
+    expect(runtime.callTool).not.toHaveBeenCalled()
+  })
+
   it('namespaces colliding direct tool names without changing unique entrypoints', async () => {
     const runtime = createRuntime()
     const tools = await createMcpTools(runtime, {

@@ -250,7 +250,11 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
               }
             }
           },
-          parameters: z.object({ name: z.string().nullish().describe('Exact server::tool name for one current schema. Use null for the current catalog.') }).strict(),
+          // NOTICE:
+          // OpenAI strict function schemas require every property in `required`; an optional `name`
+          // (`nullish`) makes the whole request fail with `invalid_function_parameters`.
+          // `nullable` keeps `name` required while still allowing null for the full catalog.
+          parameters: z.object({ name: z.string().nullable().describe('Exact server::tool name for one current schema. Use null for the current catalog.') }).strict(),
         }),
         tool({
           name: MCP_CALL_TOOL_NAME,
@@ -260,7 +264,9 @@ export async function createMcpTools(runtime: McpToolRuntime, registration: McpT
             try {
               options?.abortSignal?.throwIfAborted()
               if (!isProxyTarget(name)) {
-                return errorResult('failed_before_dispatch', new Error(`MCP server is not available through secondary routing: ${name}`))
+                // The model retries only when the rejection says how to correct the name.
+                const servers = proxyServers ? [...proxyServers].join(', ') : ''
+                return errorResult('failed_before_dispatch', new Error(`MCP server is not available through secondary routing: ${name}. Write the name as "<serverName>::<toolName>" with two colons. Routed servers: ${servers}. Call ${MCP_LIST_TOOL_NAME} for the exact names, then retry.`))
               }
               const parsed = argsJson ? JSON.parse(argsJson) : {}
               if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed))

@@ -68,6 +68,14 @@ function shouldSkipModelId(modelId: string): boolean {
     'embed',
     'tts',
     'models/gemini-2.5-pro',
+    // OpenAI catalogs list legacy completion, speech-to-text, and image models before chat models.
+    // They reject chat probes with 404 "not a chat model", which fails the check for a valid key.
+    'davinci',
+    'babbage',
+    'instruct',
+    'whisper',
+    'transcribe',
+    'dall-e',
   ].some(fragment => modelId.includes(fragment))
 }
 

@@ -165,6 +165,32 @@ describe('createOpenAICompatibleValidators', () => {
     expect(listModelsMock).not.toHaveBeenCalled()
   })
 
+  it('skips legacy completion and non-chat OpenAI models when picking the probe model', async () => {
+    // ROOT CAUSE:
+    //
+    // Without a configured model, the probe took the first non-embedding, non-TTS catalog entry.
+    // OpenAI catalogs start with legacy, speech-to-text, or image models that return
+    // 404 "not a chat model". The probe now skips those families.
+    listModelsMock.mockResolvedValue([
+      { id: 'davinci-002' },
+      { id: 'babbage-002' },
+      { id: 'gpt-3.5-turbo-instruct' },
+      { id: 'whisper-1' },
+      { id: 'dall-e-3' },
+      { id: 'gpt-4o-transcribe' },
+      { id: 'gpt-4o' },
+    ])
+    const requestFetch = vi.fn<typeof fetch>(async (_url, init) => {
+      expect(JSON.parse(String(init?.body)).model).toBe('gpt-4o')
+      return new Response('data: {"type":"response.completed","response":{"output":[]}}\n\n', { headers: { 'content-type': 'text/event-stream' } })
+    })
+    const catalogProvider: ProviderInstance = { generation: model => ({ protocol: 'responses', webSearch: false, config: { model, baseURL: config.baseUrl, fetch: requestFetch } }) }
+    const [validator] = await getProviderValidators({ checks: [ProviderValidationCheck.ChatCompletions] })
+    const result = await validator.validator(config, catalogProvider, providerExtra, { t: mockT })
+    expect(result.valid).toBe(true)
+    expect(requestFetch).toHaveBeenCalledTimes(1)
+  })
+
   it('normalizes the selected model id before chat probing', async () => {
     listModelsMock.mockResolvedValue([
       { id: 'byteplus/seed-2-0-pro-260328' },

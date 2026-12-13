@@ -179,7 +179,9 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
       servers: status?.servers.filter(server => server.state === 'running').map(server => server.name),
       direct: catalog,
       proxyServers,
-      proxy: proxyServers.length ? 'explicit' : 'none',
+      // External servers are always `router-only`, so the list/call proxies are their only route to the model.
+      // `explicit` would hide them unless a request selects them, and the chat window has no control for that.
+      proxy: proxyServers.length ? 'active' : 'none',
     })
 
     if (generation !== refreshGeneration)
@@ -189,11 +191,37 @@ export const useTamagotchiMcpToolsStore = defineStore('tamagotchi-mcp-tools', ()
     // The modules page lights the MCP card from this.
     mcpStore.connected = hasRunningMcp
     if (hasRunningMcp) {
-      llmToolsetPromptsStore.registerToolsetPrompts('mcp-tools', [{
-        id: 'agent-execution',
-        title: 'Agent execution',
-        content: MCP_AGENT_EXECUTION_PROMPT,
-      }])
+      // The shared agent prompt targets bundled Computer Use and says external tools are Host-selected,
+      // so without this index the model never learns which external servers exist and answers that it
+      // has no access. List each proxied server with its tool names so the model routes through the proxies.
+      const externalTools = new Map<string, string[]>()
+      for (const descriptor of catalog ?? []) {
+        if (descriptor.exposure === 'disabled' || !proxyServers.includes(descriptor.serverName))
+          continue
+        externalTools.set(descriptor.serverName, [...(externalTools.get(descriptor.serverName) ?? []), descriptor.toolName])
+      }
+      const externalIndex = [...externalTools].map(([server, names]) => `- ${server}: ${names.join(', ')}`).join('\n')
+
+      llmToolsetPromptsStore.registerToolsetPrompts('mcp-tools', [
+        {
+          id: 'agent-execution',
+          title: 'Agent execution',
+          content: MCP_AGENT_EXECUTION_PROMPT,
+        },
+        ...(externalIndex
+          ? [{
+              id: 'external-servers',
+              title: 'External MCP servers',
+              content: [
+                'These external MCP servers are connected and available to you now. Their tools are not in your direct catalog:',
+                'call them through `builtIn_mcpCallTool` with `name` as "<server>::<tool>" and `arguments` as a JSON string.',
+                'Call `builtIn_mcpListTools` with the full name first when you need a tool schema.',
+                'When the user asks for something one of these tools can do, call the tool instead of saying you lack access.',
+                externalIndex,
+              ].join('\n'),
+            }]
+          : []),
+      ])
     }
     else {
       llmToolsetPromptsStore.clearToolsetPrompts('mcp-tools')
